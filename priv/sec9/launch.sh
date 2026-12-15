@@ -7,7 +7,8 @@ if [[ ${1-} != --clean-env ]]; then
   # Transfer only the allowlisted environment pairs over a private pipe.
   exec -c /bin/bash --noprofile --norc -p "$0" --clean-env "$@" \
     4< <(
-      for _sec9_k in ${SEC9_ENV_KEYS:?}; do
+      IFS=' ' read -ra _sec9_keys <<< "${SEC9_ENV_KEYS:?}"
+      for _sec9_k in "${_sec9_keys[@]}"; do
         [[ $_sec9_k =~ ^[A-Z][A-Z0-9_]*$ ]] || exit 64
         _sec9_v="SEC9_FWD_${_sec9_k}"
         printf '%s\0%s\0' "$_sec9_k" "${!_sec9_v}"

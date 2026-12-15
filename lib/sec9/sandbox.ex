@@ -142,9 +142,23 @@ defmodule Sec9.Sandbox do
         else: []
 
     Enum.flat_map(mounts, fn
-      {:ro, host_path, sandbox_path} -> ["--ro-bind", host_path, sandbox_path]
-      {:rw, host_path, sandbox_path} -> ["--bind", host_path, sandbox_path]
+      {:ro, host_path, sandbox_path} ->
+        validate_mount_path!(host_path)
+        validate_mount_path!(sandbox_path)
+        ["--ro-bind", host_path, sandbox_path]
+
+      {:rw, host_path, sandbox_path} ->
+        validate_mount_path!(host_path)
+        validate_mount_path!(sandbox_path)
+        ["--bind", host_path, sandbox_path]
     end)
+  end
+
+  defp validate_mount_path!(path) do
+    unless is_binary(path) and String.starts_with?(path, "/") and
+             not String.contains?(path, <<0>>) do
+      raise ArgumentError, "invalid sandbox mount path: #{inspect(path)}"
+    end
   end
 
   defp validate_env_pair!(key, value) do

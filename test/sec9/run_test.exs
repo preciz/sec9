@@ -195,9 +195,44 @@ defmodule Sec9.RunTest do
     assert manifest["status"] == "completed"
     assert manifest["agent"] == "minimal"
     assert manifest["session_export"] == "skipped"
-    assert manifest["session_complete"]
+    refute manifest["session_complete"]
     refute File.read!(Path.join(artifacts, "stderr.log")) =~ "minimal-agent-secret-token"
     assert File.read!(Path.join(artifacts, "stderr.log")) =~ "[REDACTED]"
+  end
+
+  test "rejects missing explicit goose executable and non-absolute mount paths", %{server: server} do
+    assert {:error, :executable_not_found} =
+             Sec9.start_run(
+               server,
+               options("ok", agent: {Goose, provider: provider(), executable: "/no/such/goose"})
+             )
+
+    defmodule BadMountAgent do
+      @behaviour Sec9.Agent
+      @impl true
+      def validate(_), do: {:ok, %{}}
+      @impl true
+      def secrets(_), do: []
+      @impl true
+      def manifest_metadata(_), do: %{"agent" => "bad"}
+      @impl true
+      def mounts(_), do: [{:ro, "--bind", "/opt/bad"}]
+      @impl true
+      def entrypoint(_), do: "/bin/true"
+      @impl true
+      def prepare(_), do: :ok
+      @impl true
+      def env(_), do: []
+      @impl true
+      def run_args(_), do: []
+      @impl true
+      def normalize_events(_), do: false
+    end
+
+    assert {:error, %{"status" => "failed", "artifacts_dir" => artifacts}} =
+             Sec9.run(server, options("ok", agent: BadMountAgent))
+
+    assert File.read!(Path.join(artifacts, "stderr.log")) =~ "invalid sandbox mount path"
   end
 
   test "supports OpenAI-compatible and Anthropic providers", %{server: server} do

@@ -44,11 +44,12 @@ defmodule Sec9.Agents.Goose do
     with :ok <- validate_options(opts),
          {:ok, provider} <- resolve_provider(opts),
          :ok <- Provider.validate(provider),
+         {:ok, executable} <- validate_executable(Keyword.get(opts, :executable)),
          {:ok, max_turns} <- validate_max_turns(Keyword.get(opts, :max_turns, @default_max_turns)) do
       {:ok,
        %{
          provider: provider,
-         executable: Keyword.get(opts, :executable),
+         executable: executable,
          max_turns: max_turns,
          recipe_title: Keyword.get(opts, :recipe_title, "Sec9 run"),
          recipe_description: Keyword.get(opts, :recipe_description, "Scoped MCP tools"),
@@ -277,6 +278,14 @@ defmodule Sec9.Agents.Goose do
   defp normalize_provider_result({:ok, %Provider{} = provider}), do: {:ok, provider}
   defp normalize_provider_result({:error, reason}) when is_atom(reason), do: {:error, reason}
   defp normalize_provider_result(_), do: {:error, :invalid_provider}
+
+  defp validate_executable(nil), do: {:ok, nil}
+
+  defp validate_executable(path) when is_binary(path) and path != "" do
+    if File.regular?(path), do: {:ok, path}, else: {:error, :executable_not_found}
+  end
+
+  defp validate_executable(_), do: {:error, :invalid_agent}
 
   defp validate_max_turns(n) when is_integer(n) and n > 0, do: {:ok, n}
   defp validate_max_turns(_), do: {:error, :invalid_agent}

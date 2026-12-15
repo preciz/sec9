@@ -36,7 +36,7 @@ defmodule Sec9.Runner do
       Artifacts.manifest(run, status, %{
         "ended_at" => DateTime.to_iso8601(DateTime.utc_now()),
         "session_id" => session_id,
-        "session_complete" => session_ok?,
+        "session_complete" => match?({:ok, _}, session),
         "capture_complete" => capture_complete?,
         "execution" => describe(execution),
         "result_validation" => describe(result),
@@ -180,7 +180,10 @@ defmodule Sec9.Runner do
       end)
     end)
   rescue
-    _ -> {:error, :process_failed}
+    error ->
+      message = Artifacts.redact(Exception.message(error), run.secrets)
+      _ = File.write(Path.join(run.artifacts, stderr), message <> "\n", [:append])
+      {:error, :process_failed}
   end
 
   defp consume(process, files, tails, secrets) do
