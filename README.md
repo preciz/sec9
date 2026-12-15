@@ -1,5 +1,10 @@
 # Sec9
 
+[![CI](https://github.com/preciz/sec9/actions/workflows/ci.yml/badge.svg)](https://github.com/preciz/sec9/actions/workflows/ci.yml)
+[![Hex.pm](https://img.shields.io/hexpm/v/sec9.svg)](https://hex.pm/packages/sec9)
+[![HexDocs](https://img.shields.io/badge/docs-hexdocs-blue.svg)](https://hexdocs.pm/sec9)
+[![License](https://img.shields.io/hexpm/l/sec9.svg)](https://github.com/preciz/sec9/blob/main/LICENSE)
+
 Run AI agents inside a Linux Bubblewrap and seccomp sandbox, connected to your
 Elixir application through a private Unix-socket MCP server.
 
