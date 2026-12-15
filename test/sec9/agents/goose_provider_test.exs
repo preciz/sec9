@@ -1,5 +1,6 @@
 defmodule Sec9.Agents.Goose.ProviderTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Sec9.Agents.Goose
   alias Sec9.Agents.Goose.Provider
@@ -96,5 +97,24 @@ defmodule Sec9.Agents.Goose.ProviderTest do
              %{"type" => "complete"}
            ] =
              events
+  end
+
+  property "Goose.encode_recipe/1 escapes all Jinja delimiters and round-trips losslessly" do
+    prompt_part =
+      StreamData.one_of([
+        StreamData.member_of(["{{", "}}", "{%", "%}", "{#", "#}", "\\", "\"", "\n"]),
+        StreamData.string(:utf8, max_length: 24)
+      ])
+
+    check all(parts <- StreamData.list_of(prompt_part, max_length: 12)) do
+      prompt = Enum.join(parts)
+      recipe = %{"prompt" => prompt, "instructions" => "keep #{prompt}"}
+      encoded = Goose.encode_recipe(recipe)
+
+      refute String.contains?(encoded, "{{")
+      refute String.contains?(encoded, "{%")
+      refute String.contains?(encoded, "{#")
+      assert JSON.decode!(encoded) == recipe
+    end
   end
 end

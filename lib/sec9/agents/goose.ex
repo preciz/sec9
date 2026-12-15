@@ -130,18 +130,21 @@ defmodule Sec9.Agents.Goose do
       "extensions" => [extension]
     }
 
+    File.write!(Path.join(run.workspace, "recipe.yaml"), encode_recipe(recipe))
+  end
+
+  @doc false
+  @spec encode_recipe(map()) :: String.t()
+  def encode_recipe(recipe) when is_map(recipe) do
     # Goose templates raw YAML before parsing it. Escape template delimiters
     # inside JSON strings so the prompt is data even when it contains Jinja syntax.
-    recipe_json =
-      recipe
-      |> JSON.encode!()
-      |> String.replace(["{{", "{%", "{#"], fn
-        "{{" -> "\\u007b\\u007b"
-        "{%" -> "\\u007b%"
-        "{#" -> "\\u007b#"
-      end)
-
-    File.write!(Path.join(run.workspace, "recipe.yaml"), recipe_json)
+    recipe
+    |> JSON.encode!()
+    |> String.replace(["{{", "{%", "{#"], fn
+      "{{" -> "\\u007b\\u007b"
+      "{%" -> "\\u007b%"
+      "{#" -> "\\u007b#"
+    end)
   end
 
   @impl true

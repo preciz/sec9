@@ -1,5 +1,6 @@
 defmodule Sec9.ToolTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Sec9.{MCPAdapter, Run, Tool}
   alias Sec9.TestTools.Echo
@@ -82,4 +83,75 @@ defmodule Sec9.ToolTest do
     assert {:error, "custom_rejection"} =
              WriteResult.call(run, %{"result" => %{"ok" => true}, "explanation" => "test"})
   end
+
+  property "sanitize_schema is idempotent, strips bare \\S, and preserves literal keys" do
+    literal_keys = ["const", "enum", "default", "examples"]
+
+    schema_gen =
+      StreamData.tree(
+        StreamData.one_of([
+          StreamData.string(:printable, max_length: 10),
+          StreamData.integer(),
+          StreamData.boolean(),
+          StreamData.constant(%{"pattern" => "\\S"})
+        ]),
+        fn child ->
+          key_gen =
+            StreamData.one_of([
+              StreamData.member_of(["pattern", "properties", "items" | literal_keys]),
+              StreamData.string(:alphanumeric, min_length: 1, max_length: 8)
+            ])
+
+          value_gen =
+            StreamData.one_of([
+              StreamData.constant("\\S"),
+              StreamData.constant("^.+$"),
+              child
+            ])
+
+          StreamData.one_of([
+            StreamData.map_of(key_gen, value_gen, max_length: 4),
+            StreamData.list_of(child, max_length: 3)
+          ])
+        end
+      )
+
+    check all(schema <- schema_gen) do
+      sanitized = Tool.sanitize_schema(schema)
+      assert Tool.sanitize_schema(sanitized) == sanitized
+      assert_no_bare_pattern!(sanitized)
+      assert_literals_preserved!(schema, sanitized)
+    end
+  end
+
+  defp assert_no_bare_pattern!(map) when is_map(map) do
+    refute map["pattern"] == "\\S"
+
+    Enum.each(map, fn
+      {key, _value} when key in ["const", "enum", "default", "examples"] -> :ok
+      {_key, value} -> assert_no_bare_pattern!(value)
+    end)
+  end
+
+  defp assert_no_bare_pattern!(list) when is_list(list),
+    do: Enum.each(list, &assert_no_bare_pattern!/1)
+
+  defp assert_no_bare_pattern!(_other), do: :ok
+
+  defp assert_literals_preserved!(orig, sanitized) when is_map(orig) and is_map(sanitized) do
+    Enum.each(orig, fn
+      {key, value} when key in ["const", "enum", "default", "examples"] ->
+        assert sanitized[key] == value
+
+      {key, value} ->
+        if Map.has_key?(sanitized, key), do: assert_literals_preserved!(value, sanitized[key])
+    end)
+  end
+
+  defp assert_literals_preserved!(orig, sanitized) when is_list(orig) and is_list(sanitized) do
+    Enum.zip(orig, sanitized)
+    |> Enum.each(fn {a, b} -> assert_literals_preserved!(a, b) end)
+  end
+
+  defp assert_literals_preserved!(_orig, _sanitized), do: :ok
 end

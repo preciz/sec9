@@ -99,7 +99,8 @@ defmodule Sec9.MixProject do
       {:jsv, "~> 0.28"},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:mimic, "~> 2.0", only: :test}
+      {:mimic, "~> 2.0", only: :test},
+      {:stream_data, "~> 1.2", only: :test}
     ]
   end
 

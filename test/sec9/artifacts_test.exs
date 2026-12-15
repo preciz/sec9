@@ -1,5 +1,6 @@
 defmodule Sec9.ArtifactsTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Sec9.Agents.Goose
   alias Sec9.Artifacts
@@ -103,5 +104,69 @@ defmodule Sec9.ArtifactsTest do
         assert JSON.decode!(JSON.encode!(file)) == file
       end
     end)
+  end
+
+  property "streaming chunk redaction never leaks any secret across arbitrary splits" do
+    secret_gen =
+      StreamData.string(:alphanumeric, min_length: 4, max_length: 24)
+      |> StreamData.filter(&(not String.contains?("[REDACTED]", &1)))
+
+    check all(
+            secrets <- StreamData.list_of(secret_gen, min_length: 1, max_length: 5),
+            parts <-
+              StreamData.list_of(
+                StreamData.one_of([
+                  StreamData.member_of(secrets),
+                  StreamData.binary(max_length: 16)
+                ]),
+                min_length: 1,
+                max_length: 12
+              ),
+            chunk_sizes <-
+              StreamData.list_of(StreamData.integer(1..20), min_length: 1, max_length: 20)
+          ) do
+      input = IO.iodata_to_binary(parts)
+      chunks = split_chunks(input, chunk_sizes)
+
+      {output, tail} =
+        Enum.reduce(chunks, {"", ""}, fn chunk, {acc, tail} ->
+          {out, next_tail} = Artifacts.chunk(tail, chunk, secrets)
+          {acc <> out, next_tail}
+        end)
+
+      final = output <> Artifacts.redact(tail, secrets)
+
+      for secret <- secrets do
+        refute String.contains?(final, secret)
+      end
+    end
+  end
+
+  property "snapshot encodes any binary losslessly and JSON-safely" do
+    with_tmp_dir(fn dir ->
+      path = Path.join(dir, "stdout.log")
+
+      check all(bytes <- StreamData.binary(max_length: 128), max_runs: 50) do
+        File.write!(path, bytes)
+        file = Artifacts.snapshot(dir)["files"]["stdout.log"]
+        assert JSON.decode!(JSON.encode!(file)) == file
+
+        decoded =
+          case file do
+            %{"encoding" => "utf8", "content" => content} -> content
+            %{"encoding" => "base64", "content" => content} -> Base.decode64!(content)
+          end
+
+        assert decoded == bytes
+      end
+    end)
+  end
+
+  defp split_chunks(<<>>, _sizes), do: []
+
+  defp split_chunks(binary, [size | rest]) do
+    take = min(size, byte_size(binary))
+    <<head::binary-size(^take), tail::binary>> = binary
+    [head | split_chunks(tail, if(rest == [], do: [size], else: rest))]
   end
 end
