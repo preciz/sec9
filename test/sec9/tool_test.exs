@@ -29,16 +29,39 @@ defmodule Sec9.ToolTest do
     assert sanitized["properties"]["literal"] == schema["properties"]["literal"]
   end
 
-  test "MCPAdapter.list_tools sanitizes advertised schemas when enabled" do
-    run = %Run{
-      tools: ["echo", "write_result"],
+  test "MCPAdapter.list_tools supports true, false, nil, and custom schema sanitizers" do
+    base = %Run{
+      tools: ["echo", "write_result", "missing"],
       tool_modules: %{"echo" => Echo, "write_result" => WriteResult},
       result_schema: %{"type" => "object"},
       sandbox: %{schema_sanitizer: true}
     }
 
-    tools = Map.new(MCPAdapter.list_tools(run), &{&1["name"], &1["inputSchema"]})
+    tools = Map.new(MCPAdapter.list_tools(base), &{&1["name"], &1["inputSchema"]})
     refute Map.has_key?(get_in(tools, ["echo", "properties", "query"]), "pattern")
+    refute Map.has_key?(tools, "missing")
+
+    for disabled <- [false, nil] do
+      raw =
+        Map.new(
+          MCPAdapter.list_tools(%{base | sandbox: %{schema_sanitizer: disabled}}),
+          &{&1["name"], &1["inputSchema"]}
+        )
+
+      assert get_in(raw, ["echo", "properties", "query", "pattern"]) == "\\S"
+    end
+
+    custom =
+      Map.new(
+        MCPAdapter.list_tools(%{
+          base
+          | sandbox: %{schema_sanitizer: fn schema -> Map.put(schema, "x-custom", true) end}
+        }),
+        &{&1["name"], &1["inputSchema"]}
+      )
+
+    assert get_in(custom, ["echo", "x-custom"]) == true
+    assert {:error, :unauthorized} = MCPAdapter.authorize("invalid-token")
   end
 
   test "WriteResult enforces custom result_validator before saving" do

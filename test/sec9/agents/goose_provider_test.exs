@@ -1,7 +1,9 @@
 defmodule Sec9.Agents.Goose.ProviderTest do
   use ExUnit.Case, async: true
 
+  alias Sec9.Agents.Goose
   alias Sec9.Agents.Goose.Provider
+  alias Sec9.Run
 
   test "constructs standard providers with expected env vars and config" do
     or_provider =
@@ -49,5 +51,50 @@ defmodule Sec9.Agents.Goose.ProviderTest do
     assert {:error, :invalid_provider} = Provider.validate(%{base | cli_provider: "bad;cmd"})
     assert {:error, :invalid_provider_config} = Provider.validate(%{base | config: []})
     assert {:error, :invalid_provider} = Provider.validate(:not_a_provider)
+  end
+
+  test "Goose.validate/1 handles maps, provider callbacks, and invalid options" do
+    provider = Provider.openai(api_key: "sk-test", model: "gpt-4o")
+
+    assert {:ok, %{provider: ^provider, max_turns: 10}} =
+             Goose.validate(%{provider: provider, max_turns: 10})
+
+    assert {:ok, %{provider: ^provider}} = Goose.validate(provider: fn -> provider end)
+    assert {:ok, %{provider: ^provider}} = Goose.validate(provider: fn -> {:ok, provider} end)
+    assert {:error, :no_key} = Goose.validate(provider: fn -> {:error, :no_key} end)
+    assert {:error, :invalid_provider} = Goose.validate(provider: fn -> :nope end)
+    assert {:error, :unknown_options} = Goose.validate(provider: provider, bogus: true)
+    assert {:error, :invalid_agent} = Goose.validate(provider: provider, max_turns: 0)
+    assert {:error, :invalid_agent} = Goose.validate(provider: provider, executable: 123)
+    assert {:error, :invalid_agent} = Goose.validate(:not_opts)
+  end
+
+  test "Goose.normalize_events/1 handles missing stdout and non-JSON diagnostic lines" do
+    dir =
+      Path.join(
+        System.tmp_dir!(),
+        "sec9-goose-events-#{Base.encode16(:crypto.strong_rand_bytes(6), case: :lower)}"
+      )
+
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    run = %Run{artifacts: dir}
+    refute Goose.normalize_events(run)
+
+    File.write!(Path.join(dir, "stdout.log"), "plain diagnostic line\n{\"type\":\"complete\"}\n")
+    assert Goose.normalize_events(run)
+
+    events =
+      Path.join(dir, "events.jsonl")
+      |> File.read!()
+      |> String.split("\n", trim: true)
+      |> Enum.map(&JSON.decode!/1)
+
+    assert [
+             %{"type" => "diagnostic", "text" => "plain diagnostic line\n"},
+             %{"type" => "complete"}
+           ] =
+             events
   end
 end

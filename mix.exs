@@ -14,6 +14,10 @@ defmodule Sec9.MixProject do
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       aliases: aliases(),
+      test_coverage: [
+        summary: [threshold: 90],
+        ignore_modules: [Sec9.TestTools.Echo, Sec9.TestTools.ScopedOnly]
+      ],
       name: "Sec9",
       description: description(),
       source_url: @source_url,
@@ -93,7 +97,7 @@ defmodule Sec9.MixProject do
       {:plug, "~> 1.16"},
       {:exile, "~> 0.15"},
       {:jsv, "~> 0.28"},
-      {:ex_doc, "~> 0.37", only: :dev, runtime: false},
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:mimic, "~> 2.0", only: :test}
     ]
@@ -105,7 +109,7 @@ defmodule Sec9.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors",
         "credo --strict",
-        "test"
+        "test --cover"
       ]
     ]
   end

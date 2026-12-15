@@ -235,6 +235,41 @@ defmodule Sec9.RunTest do
     assert File.read!(Path.join(artifacts, "stderr.log")) =~ "invalid sandbox mount path"
   end
 
+  test "validates run options, default agent callbacks, and redacts GenServer status",
+       %{server: server, artifacts_root: artifacts_root} do
+    {:ok, config} = Sec9.Supervisor.config(server)
+
+    assert {:error, :invalid_options} = Run.build(:not_a_list, config)
+    assert {:error, :invalid_options} = Run.build(options("ok", manifest_extra: :bad), config)
+    assert {:error, :owner_required} = Run.build(options("ok", owner: ""), config)
+    assert {:error, :invalid_prompt} = Run.build(options(""), config)
+    assert {:error, :invalid_schema} = Run.build(options("ok", result_schema: :bad), config)
+    assert {:error, :invalid_tools} = Run.build(options("ok", tools: :bad), config)
+    assert {:error, :invalid_tools} = Run.build(options("ok", tools: [String]), config)
+    assert {:error, :invalid_agent} = Run.build(options("ok", agent: String), config)
+
+    assert {:error, :bad_scope} =
+             Run.build(
+               options("ok", scope_validator: fn _scope -> {:error, :bad_scope} end),
+               config
+             )
+
+    fn_config = %{config | agent: fn -> {:ok, {Goose, provider: provider()}} end}
+    assert {:ok, _run} = Run.build(Keyword.delete(options("ok"), :agent), fn_config)
+
+    assert {:error, :not_found} = Sec9.get_run("missing", "owner")
+    assert {:error, :not_found} = Sec9.get_run("missing", "owner", artifacts_root: artifacts_root)
+    assert {:error, :not_found} = Sec9.cancel("missing", "owner")
+
+    {:ok, id} = Sec9.start_run(server, options("wait"))
+    pid = Run.lookup(server, id)
+    status = :sys.get_status(pid)
+    refute inspect(status) =~ "test-openrouter-secret-never-return"
+    assert {:error, :not_found} = Sec9.cancel(server, id, "wrong-owner")
+    assert :ok = Sec9.cancel(server, id, "test-owner")
+    assert finish(server, id)["status"] == "cancelled"
+  end
+
   test "supports OpenAI-compatible and Anthropic providers", %{server: server} do
     compat =
       Provider.openai_compatible(

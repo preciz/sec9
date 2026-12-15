@@ -7,6 +7,23 @@ defmodule Sec9.CallBudgetTest do
   alias Sec9.{Artifacts, MCPAdapter, Run, Runner, Supervisor}
   alias Sec9.TestTools.Echo
 
+  defmodule RichContentTool do
+    @behaviour Sec9.Tool
+    @impl true
+    def name, do: "rich"
+    @impl true
+    def definition(_run), do: %{"name" => "rich", "inputSchema" => %{"type" => "object"}}
+
+    @impl true
+    def call(_run, %{"mode" => "content"}) do
+      {:ok, {:content, [%{"type" => "text", "text" => "leak: test-budget-key"}]}}
+    end
+
+    def call(_run, %{"mode" => "crash"}), do: raise("boom")
+    def call(_run, %{"mode" => "slow"}), do: Process.sleep(200)
+    def call(_run, %{"mode" => "large"}), do: {:ok, String.duplicate("x", 200)}
+  end
+
   setup :set_mimic_global
 
   setup do
@@ -30,7 +47,7 @@ defmodule Sec9.CallBudgetTest do
        workspace_root: workspace_root,
        artifacts_root: artifacts_root,
        agent: Goose,
-       tools: [Echo],
+       tools: [Echo, RichContentTool],
        bandit_options: [thousand_island_options: [num_acceptors: 2]]}
     )
 
@@ -110,26 +127,60 @@ defmodule Sec9.CallBudgetTest do
     assert {:ok, _} = tool(second, "write_result", result_args())
   end
 
-  defp start_run(server, max_tool_calls) do
+  test "MCPAdapter handles content blocks, crashes, timeouts, size limits, and expired runs",
+       %{server: server} do
+    {:ok, config} = Supervisor.config(server)
+
+    {:ok, unstarted} =
+      Run.build(
+        [
+          owner: "budget-test",
+          prompt: "unstarted",
+          agent_opts: [
+            provider: Provider.openrouter(api_key: "test-budget-key", model: "test-model")
+          ],
+          tools: [RichContentTool],
+          result_schema: %{"type" => "object"}
+        ],
+        config
+      )
+
+    assert {:error, "run_expired"} = tool(unstarted, "rich", %{"mode" => "content"})
+
+    run =
+      start_run(server, 10, tools: [RichContentTool], tool_timeout_ms: 40, max_tool_bytes: 100)
+
+    assert {:ok, {:content, [%{"type" => "text", "text" => "leak: [REDACTED]"}]}} =
+             tool(run, "rich", %{"mode" => "content"})
+
+    assert {:error, "\"tool_failed\""} = tool(run, "rich", %{"mode" => "crash"})
+    assert {:error, "tool_timeout_or_exit"} = tool(run, "rich", %{"mode" => "slow"})
+    assert {:error, "tool_output_too_large"} = tool(run, "rich", %{"mode" => "large"})
+  end
+
+  defp start_run(server, max_tool_calls, extra \\ []) do
     {:ok, config} = Supervisor.config(server)
 
     {:ok, run} =
       Run.build(
-        [
-          owner: "budget-test",
-          prompt: "Test tool budgets",
-          agent_opts: [
-            provider: Provider.openrouter(api_key: "test-budget-key", model: "test-model")
+        Keyword.merge(
+          [
+            owner: "budget-test",
+            prompt: "Test tool budgets",
+            agent_opts: [
+              provider: Provider.openrouter(api_key: "test-budget-key", model: "test-model")
+            ],
+            tools: ["echo"],
+            max_tool_calls: max_tool_calls,
+            result_schema: %{
+              "type" => "object",
+              "properties" => %{"ok" => %{"const" => true}},
+              "required" => ["ok"],
+              "additionalProperties" => false
+            }
           ],
-          tools: ["echo"],
-          max_tool_calls: max_tool_calls,
-          result_schema: %{
-            "type" => "object",
-            "properties" => %{"ok" => %{"const" => true}},
-            "required" => ["ok"],
-            "additionalProperties" => false
-          }
-        ],
+          extra
+        ),
         config
       )
 
